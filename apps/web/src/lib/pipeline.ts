@@ -1,0 +1,132 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { ProfileSchema, type Job, type ParsedJD, type Profile, type ResumeContent } from "@jobpilot/core";
+import {
+  heuristicTailor,
+  parseJobDescription,
+  profileToResume,
+  scoreResume,
+  validateTailoring,
+  type AtsResult,
+  type ValidationResult,
+} from "@jobpilot/ats";
+
+export function dedupeKey(job: Pick<Job, "company" | "title" | "location">): string {
+  const norm = (s?: string) => (s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return createHash("sha256").update(`${norm(job.company)}|${norm(job.title)}|${norm(job.location)}`).digest("hex");
+}
+
+export async function getProfile(supabase: SupabaseClient): Promise<Profile | null> {
+  const { data, error } = await supabase.from("profiles").select("data").maybeSingle();
+  if (error) throw new Error(`Failed to load profile: ${error.message}`);
+  if (!data) return null;
+  const parsed = ProfileSchema.safeParse(data.data);
+  return parsed.success ? parsed.data : null;
+}
+
+export interface TailorOutput {
+  content: ResumeContent;
+  ats: AtsResult;
+  baseScore: number;
+  validation: ValidationResult;
+}
+
+/**
+ * Tailor a resume for a parsed JD. The deterministic tailor is the always-available baseline;
+ * an AI tailor can replace `heuristicTailor` later — its output must still pass validateTailoring.
+ */
+export function tailorForJob(profile: Profile, jd: ParsedJD): TailorOutput {
+  const baseScore = scoreResume(profileToResume(profile), jd).score;
+  const content = heuristicTailor(profile, jd);
+  const validation = validateTailoring(profile, content);
+  if (!validation.ok) {
+    // Never ship a resume with unverified claims; fall back to the untailored profile.
+    const safe = profileToResume(profile);
+    return { content: safe, ats: scoreResume(safe, jd), baseScore, validation };
+  }
+  return { content, ats: scoreResume(content, jd), baseScore, validation };
+}
+
+/**
+ * Persist a job and, when a profile exists, a tailored resume + application row.
+ * All writes go through the user's session, so RLS enforces ownership.
+ */
+export async function ingestJob(
+  supabase: SupabaseClient,
+  userId: string,
+  job: Job,
+): Promise<{ jobId: string; duplicate: boolean }> {
+  const parsed = parseJobDescription(job.description);
+  const key = dedupeKey(job);
+
+  const { data: existing } = await supabase.from("jobs").select("id").eq("dedupe_key", key).maybeSingle();
+  if (existing) return { jobId: existing.id as string, duplicate: true };
+
+  const { data: inserted, error } = await supabase
+    .from("jobs")
+    .insert({
+      user_id: userId,
+      source: job.source,
+      external_id: job.externalId,
+      company: job.company,
+      title: job.title,
+      location: job.location,
+      description: job.description,
+      apply_url: job.applyUrl,
+      apply_email: job.applyEmail,
+      apply_method: job.applyMethod,
+      parsed,
+      dedupe_key: key,
+    })
+    .select("id")
+    .single();
+  if (error || !inserted) throw new Error(`Failed to save job: ${error?.message}`);
+  const jobId = inserted.id as string;
+
+  const profile = await getProfile(supabase);
+  let resumeId: string | null = null;
+  if (profile) {
+    resumeId = await upsertTailoredResume(supabase, userId, jobId, profile, parsed);
+  }
+
+  const { error: appErr } = await supabase.from("applications").insert({
+    user_id: userId,
+    job_id: jobId,
+    resume_id: resumeId,
+    method: job.applyMethod,
+    status: resumeId ? "tailored" : "discovered",
+  });
+  if (appErr) throw new Error(`Failed to create application: ${appErr.message}`);
+
+  return { jobId, duplicate: false };
+}
+
+export async function upsertTailoredResume(
+  supabase: SupabaseClient,
+  userId: string,
+  jobId: string,
+  profile: Profile,
+  parsed: ParsedJD,
+): Promise<string> {
+  const out = tailorForJob(profile, parsed);
+  const { data, error } = await supabase
+    .from("resumes")
+    .upsert(
+      {
+        user_id: userId,
+        kind: "tailored",
+        job_id: jobId,
+        content: out.content,
+        ats_score: out.ats.score,
+        ats_report: out.ats,
+        base_score: out.baseScore,
+        validation: out.validation,
+      },
+      { onConflict: "user_id,job_id" },
+    )
+    .select("id")
+    .single();
+  if (error || !data) throw new Error(`Failed to save tailored resume: ${error?.message}`);
+  return data.id as string;
+}

@@ -1,0 +1,25 @@
+{
+  "name": "jobpilot",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "supabase"
+  ],
+  "scripts": {
+    "dev": "turbo run dev --filter=web",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test"
+  },
+  "devDependencies": {
+    "turbo": "^2.11.14",
+    "typescript": "^5.8.0",
+    "vitest": "^5.1.2"
+  },
+  "packageManager": "npm@11.4.2",
+  "engines": {
+    "node": ">=20"
+  }
+}

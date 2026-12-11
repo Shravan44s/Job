@@ -1,0 +1,209 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { AlertTriangle, ArrowRight, CheckCircle2, ExternalLink, FileText, RefreshCw, Send, ShieldCheck, Trash2, XCircle } from "lucide-react";
+import type { ApplicationStatus, JobSource, ResumeContent } from "@jobpilot/core";
+import type { AtsResult, ValidationResult } from "@jobpilot/ats";
+import { z } from "zod";
+import { requireUser } from "@/lib/supabase/server";
+import { Badge, Card, CardTitle } from "@/components/ui/card";
+import { ButtonLink } from "@/components/ui/button";
+import { ScoreRing } from "@/components/score-ring";
+import { ResumeView } from "@/components/resume-view";
+import { ConfirmSubmit } from "@/components/confirm-submit";
+import { PendingButton } from "@/components/pending-button";
+import { first, SOURCE_LABEL, STATUS_META } from "@/lib/format";
+import { deleteJob, queueForReview, retailor } from "../actions";
+
+type JobRow = {
+  id: string;
+  company: string;
+  title: string;
+  location: string | null;
+  source: JobSource;
+  description: string;
+  apply_url: string | null;
+  apply_email: string | null;
+  resumes: { content: ResumeContent; ats_score: number; base_score: number; ats_report: AtsResult; validation: ValidationResult; updated_at: string }[];
+  applications: { status: ApplicationStatus }[];
+};
+
+const BREAKDOWN_LABELS: Record<keyof AtsResult["breakdown"], string> = {
+  mustHave: "Required skills",
+  niceToHave: "Nice-to-have skills",
+  keywords: "JD keywords",
+  sections: "Standard sections",
+  formatting: "ATS-safe formatting",
+};
+
+export default async function JobPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!z.uuid().safeParse(id).success) notFound();
+
+  const { supabase } = await requireUser();
+  const { data: job } = await supabase
+    .from("jobs")
+    .select("id, company, title, location, source, description, apply_url, apply_email, resumes(content, ats_score, base_score, ats_report, validation, updated_at), applications(status)")
+    .eq("id", id)
+    .maybeSingle<JobRow>();
+  if (!job) notFound();
+
+  const resume = first(job.resumes);
+  const status = first(job.applications)?.status ?? "discovered";
+  const report = resume?.ats_report;
+  const canQueue = status === "discovered" || status === "tailored";
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <Badge tone={STATUS_META[status].tone}>{STATUS_META[status].label}</Badge>
+            <Badge>{SOURCE_LABEL[job.source]}</Badge>
+          </div>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{job.title}</h1>
+          <p className="text-muted">{job.company}{job.location ? ` · ${job.location}` : ""}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {job.apply_url && (
+            <ButtonLink href={job.apply_url} target="_blank" rel="noopener noreferrer" variant="secondary">
+              <ExternalLink className="size-4" aria-hidden /> Posting
+            </ButtonLink>
+          )}
+          {canQueue && resume && (
+            <form action={queueForReview.bind(null, job.id)}>
+              <PendingButton><Send className="size-4" aria-hidden /> Add to review queue</PendingButton>
+            </form>
+          )}
+        </div>
+      </div>
+
+      {!resume ? (
+        <Card className="flex flex-col items-start gap-3">
+          <p className="text-sm text-muted">No tailored resume yet. Complete your profile, then tailor for this job.</p>
+          <div className="flex gap-2">
+            <ButtonLink href="/profile" variant="secondary">Complete profile</ButtonLink>
+            <form action={retailor.bind(null, job.id)}><PendingButton>Tailor now</PendingButton></form>
+          </div>
+        </Card>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,380px)_1fr]">
+          <div className="space-y-6">
+            <Card>
+              <CardTitle>ATS match</CardTitle>
+              <div className="mt-4 flex items-center justify-around">
+                <ScoreRing score={resume.base_score} size={84} label="Before" />
+                <ArrowRight className="size-5 text-muted" aria-hidden />
+                <ScoreRing score={resume.ats_score} size={112} label="Tailored" />
+              </div>
+              {report && (
+                <dl className="mt-6 space-y-3">
+                  {(Object.keys(BREAKDOWN_LABELS) as (keyof AtsResult["breakdown"])[]).map((k) => (
+                    <div key={k}>
+                      <div className="mb-1 flex justify-between text-xs">
+                        <dt className="text-muted">{BREAKDOWN_LABELS[k]}</dt>
+                        <dd className="tabular-nums">{report.breakdown[k]}%</dd>
+                      </div>
+                      <div className="h-1.5 overflow-hidden rounded-full bg-fg/8">
+                        <div className="h-full rounded-full bg-brand-solid" style={{ width: `${report.breakdown[k]}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              <form action={retailor.bind(null, job.id)} className="mt-5">
+                <PendingButton variant="secondary" size="sm" className="w-full">
+                  <RefreshCw className="size-3.5" aria-hidden /> Re-tailor with latest profile
+                </PendingButton>
+              </form>
+            </Card>
+
+            {report && (
+              <Card className="space-y-4">
+                <CardTitle>Skills</CardTitle>
+                {report.matchedSkills.length > 0 && (
+                  <div>
+                    <p className="mb-2 text-xs text-muted">Matched</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {report.matchedSkills.map((s) => <Badge key={s} tone="success"><CheckCircle2 className="size-3" aria-hidden />{s}</Badge>)}
+                    </div>
+                  </div>
+                )}
+                {report.missingMustHave.length > 0 && (
+                  <div>
+                    <p className="mb-2 text-xs text-muted">Missing (required)</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {report.missingMustHave.map((s) => <Badge key={s} tone="danger"><XCircle className="size-3" aria-hidden />{s}</Badge>)}
+                    </div>
+                  </div>
+                )}
+                {report.missingNiceToHave.length > 0 && (
+                  <div>
+                    <p className="mb-2 text-xs text-muted">Missing (nice to have)</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {report.missingNiceToHave.map((s) => <Badge key={s} tone="warning">{s}</Badge>)}
+                    </div>
+                  </div>
+                )}
+                {report.missingMustHave.length > 0 && (
+                  <p className="text-xs text-muted">
+                    If you genuinely have these skills, add them to your <Link href="/profile" className="underline">profile</Link> and re-tailor. We never add skills you haven&apos;t listed.
+                  </p>
+                )}
+              </Card>
+            )}
+
+            {report && report.warnings.length > 0 && (
+              <Card>
+                <CardTitle className="flex items-center gap-2"><AlertTriangle className="size-4 text-warning" aria-hidden /> Suggestions</CardTitle>
+                <ul className="mt-3 space-y-2 text-sm">
+                  {report.warnings.map((w) => <li key={w} className="flex gap-2"><span className="text-muted">•</span>{w}</li>)}
+                </ul>
+              </Card>
+            )}
+
+            <Card className="flex items-start gap-3">
+              <ShieldCheck className={resume.validation.ok ? "mt-0.5 size-5 shrink-0 text-success" : "mt-0.5 size-5 shrink-0 text-warning"} aria-hidden />
+              <div className="text-sm">
+                {resume.validation.ok ? (
+                  <p><strong>Fact-checked.</strong> Every employer, date, skill and metric matches your profile.</p>
+                ) : (
+                  <>
+                    <p><strong>Tailoring was rejected</strong> because it changed facts, so your original resume is used:</p>
+                    <ul className="mt-2 list-disc pl-4 text-muted">{resume.validation.issues.slice(0, 5).map((i) => <li key={i.path + i.message}>{i.message}</li>)}</ul>
+                  </>
+                )}
+              </div>
+            </Card>
+          </div>
+
+          <div className="space-y-6">
+            <Card className="p-0">
+              <div className="flex items-center justify-between border-b border-border px-5 py-3">
+                <CardTitle className="flex items-center gap-2"><FileText className="size-4" aria-hidden /> Tailored resume</CardTitle>
+                <ButtonLink href={`/print/resume/${job.id}`} target="_blank" variant="secondary" size="sm">Download PDF</ButtonLink>
+              </div>
+              <div className="overflow-x-auto p-4 sm:p-6">
+                <div className="mx-auto min-w-[560px] max-w-[800px] rounded-lg bg-white p-8 text-neutral-900 shadow-sm">
+                  <ResumeView r={resume.content} />
+                </div>
+              </div>
+            </Card>
+          </div>
+        </div>
+      )}
+
+      <Card>
+        <details>
+          <summary className="cursor-pointer font-semibold">Job description</summary>
+          <p className="mt-4 whitespace-pre-wrap text-sm text-muted">{job.description}</p>
+        </details>
+      </Card>
+
+      <form action={deleteJob.bind(null, job.id)}>
+        <ConfirmSubmit variant="ghost" size="sm" className="text-danger" message="Delete this job and its tailored resume?">
+          <Trash2 className="size-4" aria-hidden /> Delete job
+        </ConfirmSubmit>
+      </form>
+    </div>
+  );
+}
