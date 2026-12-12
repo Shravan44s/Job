@@ -9,7 +9,7 @@ on phones as a PWA.
 ```
 apps/web          Next.js 16 app (App Router, Server Actions, PWA)
 packages/core     Domain schemas (Zod), status state machine, skill normalization, source detection
-packages/ats      JD parser, ATS scorer, fact-preserving tailor, tailoring validator
+packages/ats      JD parser, ATS scorer, fact-preserving tailor, AI tailoring draft/merge, tailoring validator
 supabase/         SQL migrations (RLS on every table) + PGlite tests that run them for real
 ```
 
@@ -24,7 +24,7 @@ supabase/         SQL migrations (RLS on every table) + PGlite tests that run th
 3. **Configure auth** in the Supabase dashboard → Authentication:
    - URL configuration: Site URL = your app URL, and add `<app-url>/auth/callback**` to Redirect URLs.
    - Providers: Email is on by default. To enable Google, add an OAuth client from Google Cloud Console.
-4. **Set environment variables:** `cp apps/web/.env.example apps/web/.env.local`, then fill in the keys.
+4. **Set environment variables:** `cp apps/web/.env.example apps/web/.env.local`, then fill in the keys. `ANTHROPIC_API_KEY` is optional and turns on AI tailoring.
 5. **Run:**
    ```bash
    npm install
@@ -51,10 +51,21 @@ npm run typecheck && npm run lint && npm test
 The tailor may **reorder and reword**, but `validateTailoring` (packages/ats) rejects any resume that does any of these:
 - changes an employer, title or date
 - adds an employer, project or education entry that isn't in your profile
-- lists a skill not backed by your profile
-- introduces a number that isn't in your original bullets
+- lists a skill not backed by your profile, or mentions one in the summary or a bullet
+- introduces a number that isn't in your original bullets (or, for the summary, anywhere in your profile)
 
-If validation fails, the untailored resume is used and the UI says so.
+### AI tailoring with Claude
+
+Set `ANTHROPIC_API_KEY` (and optionally `ANTHROPIC_MODEL`, default `claude-opus-5-5`) to turn it on.
+Claude never writes the whole resume: it returns a small draft (summary, skill order, reworded bullets
+and project order, keyed by your profile's entry ids) as structured JSON. JobPilot merges that draft
+into your profile itself, so your name, contact details, employers, titles, dates and education always
+come from the profile. The merged resume then goes through the same `validateTailoring` guardrail. If it
+fails, Claude gets the issues back for one more try; if that fails too, or the API is unreachable, the
+deterministic tailor is used and the job page says why.
+
+Without a key, the deterministic tailor is used. If that ever failed validation, the untailored resume
+would be used and the UI says so.
 
 ## Security model
 
@@ -69,7 +80,7 @@ If validation fails, the untailored resume is used and the UI says so.
 | 1. Monorepo, auth, schema + RLS, responsive shell, PWA | ✅ |
 | 2. Profile editor, ATS-safe resume + PDF export (print) | ✅. Resume upload + AI parsing next |
 | 3. JD input, tailoring, ATS score before/after, review queue, pipeline | ✅ (deterministic tailor) |
-| 4. AI tailoring (Claude), validated by the same guardrail | next |
+| 4. AI tailoring (Claude), validated by the same guardrail | ✅ |
 | 5. Gmail/Outlook connect: send email applications, auto-track replies | planned |
 | 6. Browser extension: save jobs from LinkedIn/Naukri, autofill ATS forms (you click Submit) | planned |
 | 7. Company watchlist discovery (Greenhouse/Lever/Ashby public APIs), notifications | planned |

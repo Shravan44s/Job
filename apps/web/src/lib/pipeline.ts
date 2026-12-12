@@ -3,14 +3,17 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ProfileSchema, type Job, type ParsedJD, type Profile, type ResumeContent } from "@jobpilot/core";
 import {
+  aiTailor,
   heuristicTailor,
   parseJobDescription,
   profileToResume,
   scoreResume,
   validateTailoring,
   type AtsResult,
+  type ValidationIssue,
   type ValidationResult,
 } from "@jobpilot/ats";
+import { claudeCompleter, claudeModel, isClaudeConfigured } from "@/lib/ai";
 
 export function dedupeKey(job: Pick<Job, "company" | "title" | "location">): string {
   const norm = (s?: string) => (s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -25,27 +28,68 @@ export async function getProfile(supabase: SupabaseClient): Promise<Profile | nu
   return parsed.success ? parsed.data : null;
 }
 
+export type TailorEngine = "heuristic" | "claude";
+
+/** What happened on the Claude path, stored as resumes.ai_report. */
+export interface AiReport {
+  model: string;
+  attempts: number;
+  /** "ok": Claude's resume is used. "rejected": guardrail failed every attempt. "error": the call failed. */
+  outcome: "ok" | "rejected" | "error";
+  issues: ValidationIssue[];
+  error?: string;
+}
+
 export interface TailorOutput {
   content: ResumeContent;
   ats: AtsResult;
   baseScore: number;
   validation: ValidationResult;
+  engine: TailorEngine;
+  aiReport: AiReport | null;
 }
 
-/**
- * Tailor a resume for a parsed JD. The deterministic tailor is the always-available baseline;
- * an AI tailor can replace `heuristicTailor` later — its output must still pass validateTailoring.
- */
-export function tailorForJob(profile: Profile, jd: ParsedJD): TailorOutput {
-  const baseScore = scoreResume(profileToResume(profile), jd).score;
+/** Deterministic tailoring; falls back to the untailored profile if validation ever fails. */
+function heuristicOutput(profile: Profile, jd: ParsedJD, baseScore: number): Omit<TailorOutput, "aiReport"> {
   const content = heuristicTailor(profile, jd);
   const validation = validateTailoring(profile, content);
   if (!validation.ok) {
     // Never ship a resume with unverified claims; fall back to the untailored profile.
     const safe = profileToResume(profile);
-    return { content: safe, ats: scoreResume(safe, jd), baseScore, validation };
+    return { content: safe, ats: scoreResume(safe, jd), baseScore, validation, engine: "heuristic" };
   }
-  return { content, ats: scoreResume(content, jd), baseScore, validation };
+  return { content, ats: scoreResume(content, jd), baseScore, validation, engine: "heuristic" };
+}
+
+/**
+ * Tailor a resume for a parsed JD. With ANTHROPIC_API_KEY set, Claude rewrites it first; its output
+ * must pass validateTailoring (with one retry that gets the issues back). If Claude's rewrite is
+ * rejected or the call fails, the deterministic tailor is used, so tailoring never blocks on the API.
+ */
+export async function tailorForJob(profile: Profile, jd: ParsedJD, jobDescription: string): Promise<TailorOutput> {
+  const baseScore = scoreResume(profileToResume(profile), jd).score;
+  if (!isClaudeConfigured()) return { ...heuristicOutput(profile, jd, baseScore), aiReport: null };
+
+  const model = claudeModel();
+  let aiReport: AiReport;
+  try {
+    const res = await aiTailor({ profile, jd, jobDescription, complete: claudeCompleter });
+    if (res.content) {
+      return {
+        content: res.content,
+        ats: scoreResume(res.content, jd),
+        baseScore,
+        validation: res.validation,
+        engine: "claude",
+        aiReport: { model, attempts: res.attempts, outcome: "ok", issues: [] },
+      };
+    }
+    aiReport = { model, attempts: res.attempts, outcome: "rejected", issues: res.validation.issues.slice(0, 20) };
+  } catch (e) {
+    console.error("Claude tailoring failed", e);
+    aiReport = { model, attempts: 0, outcome: "error", issues: [], error: "Claude could not be reached" };
+  }
+  return { ...heuristicOutput(profile, jd, baseScore), aiReport };
 }
 
 /**
@@ -92,7 +136,7 @@ export async function ingestJob(
   const profile = await getProfile(supabase);
   let resumeId: string | null = null;
   if (profile) {
-    resumeId = await upsertTailoredResume(supabase, userId, jobId, profile, parsed);
+    resumeId = await upsertTailoredResume(supabase, userId, jobId, profile, parsed, job.description);
   }
 
   const { error: appErr } = await supabase.from("applications").insert({
@@ -113,8 +157,9 @@ export async function upsertTailoredResume(
   jobId: string,
   profile: Profile,
   parsed: ParsedJD,
+  jobDescription: string,
 ): Promise<string> {
-  const out = tailorForJob(profile, parsed);
+  const out = await tailorForJob(profile, parsed, jobDescription);
   const { data, error } = await supabase
     .from("resumes")
     .upsert(
@@ -127,6 +172,8 @@ export async function upsertTailoredResume(
         ats_report: out.ats,
         base_score: out.baseScore,
         validation: out.validation,
+        tailor_engine: out.engine,
+        ai_report: out.aiReport,
       },
       { onConflict: "user_id,job_id" },
     )

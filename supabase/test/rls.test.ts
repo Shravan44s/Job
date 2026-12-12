@@ -244,3 +244,21 @@ describe("job intake: salary, skip and offers", () => {
     ).rejects.toThrow(/row-level security/);
   });
 });
+
+describe("resumes.tailor_engine", () => {
+  it("defaults to heuristic and only accepts known engines", async () => {
+    const job = await asUser(A, () => insertJob(A, "engine"));
+    const jobId = job.rows[0]!.id;
+    const ins = (engine: string | null) =>
+      asUser(A, () =>
+        db.query<{ tailor_engine: string }>(
+          engine === null
+            ? `insert into public.resumes (user_id, kind, job_id, content) values ($1, 'tailored', $2, '{}') returning tailor_engine`
+            : `insert into public.resumes (user_id, kind, job_id, content, tailor_engine) values ($1, 'tailored', $2, '{}', $3) returning tailor_engine`,
+          engine === null ? [A, jobId] : [A, jobId, engine],
+        ),
+      );
+    await expect(ins("gpt")).rejects.toThrow(/resumes_tailor_engine_check/);
+    expect((await ins(null)).rows[0]!.tailor_engine).toBe("heuristic");
+  });
+});

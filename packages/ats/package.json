@@ -10,5 +10,5 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
-  "dependencies": { "@jobpilot/core": "*" }
+  "dependencies": { "@jobpilot/core": "*", "zod": "^4.6.7" }
 }

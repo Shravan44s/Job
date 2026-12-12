@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AlertTriangle, ArrowRight, CheckCircle2, EyeOff, ExternalLink, FileText, HandCoins, RefreshCw, Send, ShieldCheck, Trash2, Undo2, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, EyeOff, ExternalLink, FileText, HandCoins, RefreshCw, Send, ShieldCheck, Sparkles, Trash2, Undo2, XCircle } from "lucide-react";
 import { formatSalaryRange, type ApplicationStatus, type JobSource, type ResumeContent } from "@jobpilot/core";
 import type { AtsResult, ValidationResult } from "@jobpilot/ats";
 import { z } from "zod";
@@ -12,6 +12,7 @@ import { ResumeView } from "@/components/resume-view";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { PendingButton } from "@/components/pending-button";
 import { first, SOURCE_LABEL, STATUS_META } from "@/lib/format";
+import type { AiReport, TailorEngine } from "@/lib/pipeline";
 import { GhostCheck } from "@/components/ghost-check";
 import { ghostCheck, roleKey, salaryOf, type IntakeRow } from "@/lib/intake";
 import { deleteJob, queueForReview, retailor, setSkipped } from "../actions";
@@ -25,7 +26,7 @@ type JobRow = IntakeRow & {
   description: string;
   apply_url: string | null;
   apply_email: string | null;
-  resumes: { content: ResumeContent; ats_score: number; base_score: number; ats_report: AtsResult; validation: ValidationResult; updated_at: string }[];
+  resumes: { content: ResumeContent; ats_score: number; base_score: number; ats_report: AtsResult; validation: ValidationResult; tailor_engine: TailorEngine; ai_report: AiReport | null; updated_at: string }[];
   applications: { status: ApplicationStatus }[];
   offers: { id: string }[];
 };
@@ -45,7 +46,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   const { supabase } = await requireUser();
   const { data: job } = await supabase
     .from("jobs")
-    .select("id, company, title, location, source, description, apply_url, apply_email, parsed, posted_at, salary_min, salary_max, salary_currency, salary_period, skipped_at, resumes(content, ats_score, base_score, ats_report, validation, updated_at), applications(status), offers(id)")
+    .select("id, company, title, location, source, description, apply_url, apply_email, parsed, posted_at, salary_min, salary_max, salary_currency, salary_period, skipped_at, resumes(content, ats_score, base_score, ats_report, validation, tailor_engine, ai_report, updated_at), applications(status), offers(id)")
     .eq("id", id)
     .maybeSingle<JobRow>();
   if (!job) notFound();
@@ -185,6 +186,8 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
               </Card>
             )}
 
+            <TailorEngineCard engine={resume.tailor_engine} report={resume.ai_report} />
+
             <Card className="flex items-start gap-3">
               <ShieldCheck className={resume.validation.ok ? "mt-0.5 size-5 shrink-0 text-success" : "mt-0.5 size-5 shrink-0 text-warning"} aria-hidden />
               <div className="text-sm">
@@ -229,5 +232,35 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
         </ConfirmSubmit>
       </form>
     </div>
+  );
+}
+
+function TailorEngineCard({ engine, report }: { engine: TailorEngine; report: AiReport | null }) {
+  if (engine === "claude") {
+    return (
+      <Card className="flex items-start gap-3">
+        <Sparkles className="mt-0.5 size-5 shrink-0 text-brand" aria-hidden />
+        <p className="text-sm">
+          <strong>Rewritten by Claude</strong> for this job, then checked against your profile
+          {report && report.attempts > 1 ? " (the first draft changed facts, so it was redone)" : ""}.
+        </p>
+      </Card>
+    );
+  }
+  if (!report) return null;
+  return (
+    <Card className="flex items-start gap-3">
+      <Sparkles className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden />
+      <div className="text-sm">
+        {report.outcome === "rejected" ? (
+          <>
+            <p><strong>Claude&apos;s rewrite was rejected</strong> because it changed facts, so the standard tailoring is shown:</p>
+            <ul className="mt-2 list-disc pl-4 text-muted">{report.issues.slice(0, 5).map((i) => <li key={i.path + i.message}>{i.message}</li>)}</ul>
+          </>
+        ) : (
+          <p><strong>Claude was unavailable</strong>, so the standard tailoring is shown. Re-tailor to try again.</p>
+        )}
+      </div>
+    </Card>
   );
 }

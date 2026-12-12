@@ -1,5 +1,5 @@
 import { normalizeSkill, type Profile, type ResumeContent } from "@jobpilot/core";
-import { mentionsSkill } from "./text";
+import { findKnownSkills, mentionsSkill } from "./text";
 
 export interface ValidationIssue {
   path: string;
@@ -25,6 +25,7 @@ function profileText(p: Profile): string {
     p.skills.join(", "),
     ...p.experience.flatMap((e) => [e.title, ...e.bullets, e.skills.join(", ")]),
     ...p.projects.flatMap((pr) => [pr.name, ...pr.bullets, pr.skills.join(", ")]),
+    ...p.education.map((e) => [e.degree, e.field, e.institution, e.grade].filter(Boolean).join(" ")),
     ...p.certifications.map((c) => c.name),
   ]
     .filter(Boolean)
@@ -33,7 +34,8 @@ function profileText(p: Profile): string {
 
 /**
  * Guardrail: a tailored resume may reword and reorder, but must not invent facts.
- * Checks identity, employers/titles/dates, skills and numeric claims against the master profile.
+ * Checks identity, employers/titles/dates, skills (listed or mentioned in text) and numeric claims
+ * (bullets and summary) against the master profile.
  */
 export function validateTailoring(profile: Profile, resume: ResumeContent): ValidationResult {
   const issues: ValidationIssue[] = [];
@@ -93,6 +95,23 @@ export function validateTailoring(profile: Profile, resume: ResumeContent): Vali
       add(`skills[${i}]`, `Skill "${s}" is not backed by your profile`);
     }
   });
+
+  // Free text (summary and bullets) may only mention skills the profile backs.
+  const backed = (skill: string) => declared.has(normalizeSkill(skill)) || mentionsSkill(fullText, skill);
+  const checkMentions = (path: string, text: string) => {
+    for (const s of findKnownSkills(text)) {
+      if (!backed(s)) add(path, `Mentions "${s}", which is not in your profile`);
+    }
+  };
+  if (resume.summary) {
+    checkMentions("summary", resume.summary);
+    const allowedNums = new Set(numbersIn(fullText));
+    for (const n of numbersIn(resume.summary)) {
+      if (!allowedNums.has(n)) add("summary", `Number "${n}" in the summary does not appear in your profile`);
+    }
+  }
+  resume.experience.forEach((e, i) => e.bullets.forEach((b, j) => checkMentions(`experience[${i}].bullets[${j}]`, b)));
+  resume.projects.forEach((p, i) => p.bullets.forEach((b, j) => checkMentions(`projects[${i}].bullets[${j}]`, b)));
 
   return { ok: issues.length === 0, issues };
 }

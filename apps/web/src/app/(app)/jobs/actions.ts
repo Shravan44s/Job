@@ -76,12 +76,19 @@ export async function retailor(jobId: string): Promise<void> {
   const id = Id.parse(jobId);
   const { supabase, user } = await requireUser();
   const [{ data: job }, profile] = await Promise.all([
-    supabase.from("jobs").select("id, parsed").eq("id", id).single(),
+    supabase.from("jobs").select("id, parsed, description").eq("id", id).single(),
     getProfile(supabase),
   ]);
   if (!job || !profile) throw new Error("Job or profile not found");
 
-  const resumeId = await upsertTailoredResume(supabase, user.id, id, profile, ParsedJDSchema.parse(job.parsed));
+  const resumeId = await upsertTailoredResume(
+    supabase,
+    user.id,
+    id,
+    profile,
+    ParsedJDSchema.parse(job.parsed),
+    job.description as string,
+  );
 
   const { data: app } = await supabase.from("applications").select("id, status").eq("job_id", id).single();
   if (app) {
