@@ -39,9 +39,11 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   transpilePackages: ["@jobpilot/core", "@jobpilot/ats"],
+  serverExternalPackages: ["mammoth"],
   poweredByHeader: false,
   experimental: {
-    serverActions: { bodySizeLimit: "2mb" },
+    // 4 MB resume uploads plus multipart overhead.
+    serverActions: { bodySizeLimit: "5mb" },
   },
   async headers() {
     return [

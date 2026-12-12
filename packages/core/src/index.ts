@@ -8,3 +8,4 @@ export * from "./triage";
 export * from "./offers";
 export * from "./import";
 export * from "./tracking";
+export * from "./resume-import";

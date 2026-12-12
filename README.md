@@ -24,7 +24,10 @@ supabase/         SQL migrations (RLS on every table) + PGlite tests that run th
 3. **Configure auth** in the Supabase dashboard → Authentication:
    - URL configuration: Site URL = your app URL, and add `<app-url>/auth/callback**` to Redirect URLs.
    - Providers: Email is on by default. To enable Google, add an OAuth client from Google Cloud Console.
-4. **Set environment variables:** `cp apps/web/.env.example apps/web/.env.local`, then fill in the keys. `ANTHROPIC_API_KEY` is optional and turns on AI tailoring.
+4. **Set environment variables:** `cp apps/web/.env.example apps/web/.env.local`, then fill in the keys.
+   `ANTHROPIC_API_KEY` is optional. It turns on AI tailoring, and **Import from resume** on the profile page, which
+   reads a PDF or Word resume with Claude and prefills the editor. The file is sent to Anthropic for parsing and
+   isn't stored; nothing is saved until you review the form and press Save.
 5. **Run:**
    ```bash
    npm install
@@ -78,7 +81,7 @@ would be used and the UI says so.
 | Phase | Status |
 |---|---|
 | 1. Monorepo, auth, schema + RLS, responsive shell, PWA | ✅ |
-| 2. Profile editor, ATS-safe resume + PDF export (print) | ✅. Resume upload + AI parsing next |
+| 2. Profile editor, ATS-safe resume + PDF export (print), resume upload (PDF/DOCX) with AI prefill | ✅ |
 | 3. JD input, tailoring, ATS score before/after, review queue, pipeline | ✅ (deterministic tailor) |
 | 4. AI tailoring (Claude), validated by the same guardrail | ✅ |
 | 5. Gmail/Outlook connect: send email applications, auto-track replies | planned |
