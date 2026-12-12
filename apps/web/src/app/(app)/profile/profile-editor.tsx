@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { saveProfile, type SaveProfileState } from "./actions";
+import { ResumeImport } from "./resume-import";
 
 /* ---------- local editable shapes (strings everywhere, converted on save) ---------- */
 type Exp = { id: string; company: string; title: string; location: string; start: string; end: string; current: boolean; bullets: string; skills: string };
@@ -82,7 +83,7 @@ function RemoveButton({ onClick, label }: { onClick: () => void; label: string }
   );
 }
 
-export function ProfileEditor({ initial }: { initial: ProfileInput }) {
+export function ProfileEditor({ initial, aiEnabled = false }: { initial: ProfileInput; aiEnabled?: boolean }) {
   const [s, setS] = useState<State>(() => fromProfile(initial));
   const [result, action, pending] = useActionState<SaveProfileState, FormData>(saveProfile, {});
   // The save result that was current when the user last edited. Dirty until a newer, successful save.
@@ -110,6 +111,16 @@ export function ProfileEditor({ initial }: { initial: ProfileInput }) {
   return (
     <form action={action} className="space-y-6 pb-24">
       <input type="hidden" name="profile" value={JSON.stringify(toProfile(s))} />
+
+      {aiEnabled && (
+        <ResumeImport
+          current={() => toProfile(s)}
+          onImport={(p) => {
+            setS(fromProfile(p));
+            setEditedAt(result);
+          }}
+        />
+      )}
 
       <Section title="Basics">
         <div className="grid gap-4 sm:grid-cols-2">
