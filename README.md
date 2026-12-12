@@ -10,6 +10,7 @@ on phones as a PWA.
 apps/web          Next.js 16 app (App Router, Server Actions, PWA)
 packages/core     Domain schemas (Zod), status state machine, skill normalization, source detection
 packages/ats      JD parser, ATS scorer, fact-preserving tailor, AI tailoring draft/merge, tailoring validator
+packages/writer   Claude writing tools (cover letters, answers, referrals, interview prep, LinkedIn) + fact-check
 supabase/         SQL migrations (RLS on every table) + PGlite tests that run them for real
 ```
 
@@ -69,6 +70,18 @@ deterministic tailor is used and the job page says why.
 
 Without a key, the deterministic tailor is used. If that ever failed validation, the untailored resume
 would be used and the UI says so.
+
+## AI writing tools
+
+Under **Writing** in the nav, and on each job page. All of them need `ANTHROPIC_API_KEY` on the server.
+
+- **Cover letters** per job, in a chosen tone, editable and saved.
+- **Screening-answer bank**: draft answers to application questions, fill any `[placeholders]`, save and reuse. Saved answers feed later drafts.
+- **Referral contacts** per job with outreach status (not contacted, drafted, sent, replied, referred, declined) and Claude-drafted requests for LinkedIn notes, LinkedIn messages or email. JobPilot never sends them; you copy and send.
+- **Interview prep** per job: likely questions with tips, STAR stories built from your own bullets, a brief on what the posting asks for and honest gaps, plus a text mock interview with feedback.
+- **LinkedIn rewrite**: three headlines and an About section for your target roles.
+
+The same honesty rule as tailoring applies. `checkGrounding` (packages/writer) flags any number or recognised skill that isn't in your profile; a failing draft is regenerated once with the issues listed, and anything still unbacked is shown as a warning next to the draft.
 
 ## Security model
 

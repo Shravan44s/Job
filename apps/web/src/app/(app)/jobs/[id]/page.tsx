@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AlertTriangle, ArrowRight, CheckCircle2, EyeOff, ExternalLink, FileText, HandCoins, RefreshCw, Send, ShieldCheck, Sparkles, Trash2, Undo2, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowRight, BookOpen, CheckCircle2, EyeOff, ExternalLink, FileText, HandCoins, RefreshCw, Send, ShieldCheck, Sparkles, Trash2, Undo2, Users, XCircle } from "lucide-react";
 import { formatSalaryRange, type ApplicationStatus, type JobSource, type ResumeContent } from "@jobpilot/core";
 import type { AtsResult, ValidationResult } from "@jobpilot/ats";
 import { z } from "zod";
@@ -218,6 +218,16 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           </div>
         </div>
       )}
+
+      <Card>
+        <CardTitle>Writing tools</CardTitle>
+        <p className="mt-1 text-sm text-muted">Drafted by Claude from your profile and fact-checked. You review and send everything yourself.</p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <ButtonLink href={`/jobs/${job.id}/cover-letter`} variant="secondary" size="sm"><FileText className="size-3.5" aria-hidden /> Cover letter</ButtonLink>
+          <ButtonLink href={`/jobs/${job.id}/referrals`} variant="secondary" size="sm"><Users className="size-3.5" aria-hidden /> Referrals</ButtonLink>
+          <ButtonLink href={`/jobs/${job.id}/interview`} variant="secondary" size="sm"><BookOpen className="size-3.5" aria-hidden /> Interview prep</ButtonLink>
+        </div>
+      </Card>
 
       <Card>
         <details>

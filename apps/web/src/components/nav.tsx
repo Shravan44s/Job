@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, Briefcase, CalendarDays, CheckSquare, KanbanSquare, LayoutDashboard, UserRound } from "lucide-react";
+import { BarChart3, Briefcase, CalendarDays, CheckSquare, KanbanSquare, LayoutDashboard, PenLine, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const NAV = [
@@ -9,6 +9,7 @@ export const NAV = [
   { href: "/jobs", label: "Jobs", icon: Briefcase },
   { href: "/review", label: "Review", icon: CheckSquare },
   { href: "/applications", label: "Pipeline", icon: KanbanSquare },
+  { href: "/writing", label: "Writing", icon: PenLine },
   { href: "/profile", label: "Profile", icon: UserRound },
 ] as const;
 
@@ -52,7 +53,7 @@ export function BottomNav({ reviewCount }: { reviewCount: number }) {
   const isActive = useActive();
   return (
     <nav aria-label="Main" className="glass safe-bottom fixed inset-x-0 bottom-0 z-40 border-x-0 border-b-0 md:hidden">
-      <ul className="grid grid-cols-5">
+      <ul className="grid" style={{ gridTemplateColumns: `repeat(${NAV.length}, minmax(0, 1fr))` }}>
         {NAV.map(({ href, label, icon: Icon }) => (
           <li key={href}>
             <Link

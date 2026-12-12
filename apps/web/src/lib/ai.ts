@@ -13,6 +13,7 @@ export function claudeModel(): string {
 }
 
 let client: Anthropic | null = null;
+/** Shared Claude client (tailoring, resume import and the writing tools). */
 export function getClient(): Anthropic {
   // Reads ANTHROPIC_API_KEY. The SDK already retries rate limits and transient errors.
   client ??= new Anthropic({ timeout: 90_000, maxRetries: 2 });

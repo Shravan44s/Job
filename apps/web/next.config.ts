@@ -38,7 +38,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@jobpilot/core", "@jobpilot/ats"],
+  transpilePackages: ["@jobpilot/core", "@jobpilot/ats", "@jobpilot/writer"],
   serverExternalPackages: ["mammoth"],
   poweredByHeader: false,
   experimental: {
