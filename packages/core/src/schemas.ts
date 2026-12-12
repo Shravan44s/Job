@@ -121,6 +121,15 @@ export const JobSchema = z.object({
   applyUrl: httpUrl.max(2000).optional(),
   applyEmail: z.email().optional(),
   applyMethod: ApplyMethodSchema.default("external"),
+  /** When the employer published the posting (from an imported ATS link). */
+  postedAt: z.iso.datetime({ offset: true }).optional(),
+  salaryMin: z.number().int().nonnegative().max(1e12).optional(),
+  salaryMax: z.number().int().nonnegative().max(1e12).optional(),
+  salaryCurrency: z.string().regex(/^[A-Z]{3}$/, "Use a 3-letter currency code").optional(),
+  salaryPeriod: z.enum(["year", "month", "hour"]).optional(),
+}).refine((j) => j.salaryMin === undefined || j.salaryMax === undefined || j.salaryMin <= j.salaryMax, {
+  message: "Minimum must not exceed maximum",
+  path: ["salaryMax"],
 });
 
 /** Structured requirements extracted from a JD (by AI or the heuristic parser). */

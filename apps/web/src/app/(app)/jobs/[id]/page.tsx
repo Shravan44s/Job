@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AlertTriangle, ArrowRight, CheckCircle2, ExternalLink, FileText, RefreshCw, Send, ShieldCheck, Trash2, XCircle } from "lucide-react";
-import type { ApplicationStatus, JobSource, ResumeContent } from "@jobpilot/core";
+import { AlertTriangle, ArrowRight, CheckCircle2, EyeOff, ExternalLink, FileText, HandCoins, RefreshCw, Send, ShieldCheck, Trash2, Undo2, XCircle } from "lucide-react";
+import { formatSalaryRange, type ApplicationStatus, type JobSource, type ResumeContent } from "@jobpilot/core";
 import type { AtsResult, ValidationResult } from "@jobpilot/ats";
 import { z } from "zod";
 import { requireUser } from "@/lib/supabase/server";
@@ -12,9 +12,11 @@ import { ResumeView } from "@/components/resume-view";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { PendingButton } from "@/components/pending-button";
 import { first, SOURCE_LABEL, STATUS_META } from "@/lib/format";
-import { deleteJob, queueForReview, retailor } from "../actions";
+import { GhostCheck } from "@/components/ghost-check";
+import { ghostCheck, roleKey, salaryOf, type IntakeRow } from "@/lib/intake";
+import { deleteJob, queueForReview, retailor, setSkipped } from "../actions";
 
-type JobRow = {
+type JobRow = IntakeRow & {
   id: string;
   company: string;
   title: string;
@@ -25,6 +27,7 @@ type JobRow = {
   apply_email: string | null;
   resumes: { content: ResumeContent; ats_score: number; base_score: number; ats_report: AtsResult; validation: ValidationResult; updated_at: string }[];
   applications: { status: ApplicationStatus }[];
+  offers: { id: string }[];
 };
 
 const BREAKDOWN_LABELS: Record<keyof AtsResult["breakdown"], string> = {
@@ -42,10 +45,15 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   const { supabase } = await requireUser();
   const { data: job } = await supabase
     .from("jobs")
-    .select("id, company, title, location, source, description, apply_url, apply_email, resumes(content, ats_score, base_score, ats_report, validation, updated_at), applications(status)")
+    .select("id, company, title, location, source, description, apply_url, apply_email, parsed, posted_at, salary_min, salary_max, salary_currency, salary_period, skipped_at, resumes(content, ats_score, base_score, ats_report, validation, updated_at), applications(status), offers(id)")
     .eq("id", id)
     .maybeSingle<JobRow>();
   if (!job) notFound();
+
+  const { data: sameCompany } = await supabase.from("jobs").select("id, company, title").eq("company", job.company).neq("id", job.id).limit(50);
+  const ghost = ghostCheck(job, (sameCompany ?? []).filter((o) => roleKey(o) === roleKey(job)).length);
+  const pay = formatSalaryRange(salaryOf(job));
+  const hasOffer = (job.offers ?? []).length > 0;
 
   const resume = first(job.resumes);
   const status = first(job.applications)?.status ?? "discovered";
@@ -59,6 +67,8 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <Badge tone={STATUS_META[status].tone}>{STATUS_META[status].label}</Badge>
             <Badge>{SOURCE_LABEL[job.source]}</Badge>
+            {pay && <Badge tone="brand">{pay}</Badge>}
+            {job.skipped_at && <Badge>Skipped</Badge>}
           </div>
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{job.title}</h1>
           <p className="text-muted">{job.company}{job.location ? ` · ${job.location}` : ""}</p>
@@ -69,6 +79,18 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
               <ExternalLink className="size-4" aria-hidden /> Posting
             </ButtonLink>
           )}
+          {canQueue && (
+            <form action={setSkipped.bind(null, job.id, !job.skipped_at)}>
+              <PendingButton variant="secondary">
+                {job.skipped_at ? <><Undo2 className="size-4" aria-hidden /> Unskip</> : <><EyeOff className="size-4" aria-hidden /> Skip</>}
+              </PendingButton>
+            </form>
+          )}
+          {(hasOffer || status === "offer" || status === "interview") && (
+            <ButtonLink href={`/offers?job=${job.id}`} variant="secondary">
+              <HandCoins className="size-4" aria-hidden /> {hasOffer ? "Compare offer" : "Add offer"}
+            </ButtonLink>
+          )}
           {canQueue && resume && (
             <form action={queueForReview.bind(null, job.id)}>
               <PendingButton><Send className="size-4" aria-hidden /> Add to review queue</PendingButton>
@@ -76,6 +98,8 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           )}
         </div>
       </div>
+
+      <GhostCheck report={ghost} />
 
       {!resume ? (
         <Card className="flex flex-col items-start gap-3">

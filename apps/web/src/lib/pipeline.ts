@@ -76,6 +76,11 @@ export async function ingestJob(
       apply_url: job.applyUrl,
       apply_email: job.applyEmail,
       apply_method: job.applyMethod,
+      posted_at: job.postedAt,
+      salary_min: job.salaryMin,
+      salary_max: job.salaryMax,
+      salary_currency: job.salaryMin !== undefined || job.salaryMax !== undefined ? (job.salaryCurrency ?? "INR") : undefined,
+      salary_period: job.salaryMin !== undefined || job.salaryMax !== undefined ? (job.salaryPeriod ?? "year") : undefined,
       parsed,
       dedupe_key: key,
     })

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Briefcase, Plus } from "lucide-react";
+import { Briefcase, HandCoins, ListChecks, Plus } from "lucide-react";
 import type { ApplicationStatus, JobSource } from "@jobpilot/core";
 import { requireUser } from "@/lib/supabase/server";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui/card";
@@ -15,6 +15,7 @@ type Row = {
   location: string | null;
   source: JobSource;
   created_at: string;
+  skipped_at: string | null;
   resumes: { ats_score: number | null; base_score: number | null }[];
   applications: { status: ApplicationStatus }[];
 };
@@ -23,7 +24,7 @@ export default async function JobsPage() {
   const { supabase } = await requireUser();
   const { data } = await supabase
     .from("jobs")
-    .select("id, company, title, location, source, created_at, resumes(ats_score, base_score), applications(status)")
+    .select("id, company, title, location, source, created_at, skipped_at, resumes(ats_score, base_score), applications(status)")
     .order("created_at", { ascending: false })
     .limit(200)
     .overrideTypes<Row[], { merge: false }>();
@@ -34,7 +35,13 @@ export default async function JobsPage() {
       <PageHeader
         title="Jobs"
         subtitle={`${jobs.length} saved ${jobs.length === 1 ? "job" : "jobs"}`}
-        actions={<ButtonLink href="/jobs/new"><Plus className="size-4" aria-hidden /> Add job</ButtonLink>}
+        actions={
+          <>
+            <ButtonLink href="/jobs/triage" variant="secondary"><ListChecks className="size-4" aria-hidden /> Should I apply?</ButtonLink>
+            <ButtonLink href="/offers" variant="secondary"><HandCoins className="size-4" aria-hidden /> Offers</ButtonLink>
+            <ButtonLink href="/jobs/new"><Plus className="size-4" aria-hidden /> Add job</ButtonLink>
+          </>
+        }
       />
       {jobs.length === 0 ? (
         <EmptyState
@@ -68,7 +75,7 @@ export default async function JobsPage() {
                           {resume.base_score} → <span className="font-semibold text-fg">{resume.ats_score}</span>
                         </span>
                       )}
-                      <Badge tone={meta.tone}>{meta.label}</Badge>
+                      <Badge tone={meta.tone}>{j.skipped_at && (status === "discovered" || status === "tailored") ? "Skipped" : meta.label}</Badge>
                     </div>
                   </Card>
                 </Link>

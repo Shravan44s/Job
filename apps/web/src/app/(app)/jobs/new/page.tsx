@@ -18,7 +18,7 @@ export default async function NewJobPage() {
           <Link href="/profile" className="font-medium underline">Complete your profile</Link> first for the best results.
         </p>
       )}
-      <Card className="p-6"><AddJobForm /></Card>
+      <Card className="p-6"><AddJobForm defaultCurrency={profile?.preferences.currency} /></Card>
     </div>
   );
 }

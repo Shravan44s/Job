@@ -210,3 +210,37 @@ describe("application status guard", () => {
     await setStatus(id, "interview");
   });
 });
+
+describe("job intake: salary, skip and offers", () => {
+  it("stores pay ranges and rejects an inverted range", async () => {
+    await asUser(A, async () => {
+      const job = await insertJob(A, "pay1");
+      const id = job.rows[0]!.id;
+      const r = await db.query<{ salary_max: string }>(
+        `update public.jobs set salary_min = 1800000, salary_max = 2400000, salary_currency = 'INR', salary_period = 'year',
+           skipped_at = now(), posted_at = now() - interval '40 days' where id = $1 returning salary_max`,
+        [id],
+      );
+      expect(Number(r.rows[0]!.salary_max)).toBe(2400000);
+      await expect(db.query(`update public.jobs set salary_min = 3000000 where id = $1`, [id])).rejects.toThrow(/jobs_salary_range/);
+    });
+  });
+
+  it("offers are private and can only point at the user's own job", async () => {
+    const jobA = (await asUser(A, () => insertJob(A, "offer1"))).rows[0]!.id;
+    const upsert = (base: number) =>
+      db.query<{ id: string }>(
+        `insert into public.offers (user_id, job_id, base, employer_pf) values ($1, $2, $3, 96000)
+         on conflict (user_id, job_id) do update set base = excluded.base returning id`,
+        [A, jobA, base],
+      );
+    const first = await asUser(A, () => upsert(2000000));
+    const second = await asUser(A, () => upsert(2200000));
+    expect(second.rows[0]!.id).toBe(first.rows[0]!.id);
+
+    expect((await asUser(B, () => db.query("select * from public.offers"))).rows).toHaveLength(0);
+    await expect(
+      asUser(B, () => db.query(`insert into public.offers (user_id, job_id, base) values ($1, $2, 1)`, [B, jobA])),
+    ).rejects.toThrow(/row-level security/);
+  });
+});
