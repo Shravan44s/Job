@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Briefcase, CheckSquare, KanbanSquare, LayoutDashboard, UserRound } from "lucide-react";
+import { BarChart3, Briefcase, CalendarDays, CheckSquare, KanbanSquare, LayoutDashboard, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const NAV = [
@@ -10,6 +10,12 @@ export const NAV = [
   { href: "/review", label: "Review", icon: CheckSquare },
   { href: "/applications", label: "Pipeline", icon: KanbanSquare },
   { href: "/profile", label: "Profile", icon: UserRound },
+] as const;
+
+/** Extra destinations shown in the sidebar only; on mobile they're linked from the Pipeline page. */
+export const NAV_MORE = [
+  { href: "/interviews", label: "Interviews", icon: CalendarDays },
+  { href: "/insights", label: "Insights", icon: BarChart3 },
 ] as const;
 
 function useActive() {
@@ -21,7 +27,7 @@ export function SidebarNav({ reviewCount }: { reviewCount: number }) {
   const isActive = useActive();
   return (
     <nav className="space-y-1" aria-label="Main">
-      {NAV.map(({ href, label, icon: Icon }) => (
+      {[...NAV, ...NAV_MORE].map(({ href, label, icon: Icon }) => (
         <Link
           key={href}
           href={href}

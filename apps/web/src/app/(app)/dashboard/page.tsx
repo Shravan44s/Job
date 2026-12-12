@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/supabase/server";
 import { getProfile } from "@/lib/pipeline";
 import { Card, CardTitle, PageHeader } from "@/components/ui/card";
 import { ButtonLink } from "@/components/ui/button";
+import { TrackingReminders } from "@/components/tracking-reminders";
 
 export const metadata = { title: "Dashboard" };
 
@@ -59,6 +60,7 @@ export default async function Dashboard() {
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <TrackingReminders supabase={supabase} />
         {steps.some((s) => !s.done) && (
           <Card>
             <CardTitle>Get started</CardTitle>
